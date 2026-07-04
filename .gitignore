@@ -1,0 +1,10 @@
+node_modules/
+data/players.json
+data/rooms.json
+*.bak
+启动机器人.bat
+启动机器人.bat
+云端QClaw游戏引擎.js
+qclaw-game-bot.tar.gz
+.DS_Store
+.env
