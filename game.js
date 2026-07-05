@@ -9,7 +9,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const DATA_DIR = path.join(__dirname, "data");
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "players.json");
 const ROOMS_FILE = path.join(DATA_DIR, "rooms.json");
 const CONFIG_FILE = path.join(__dirname, "config.json");
@@ -387,8 +387,23 @@ function cmdRatStart(data, rooms, uid, name, roomId) {
   room.state = "finished";
   room.result = { winnerUid, winnerName: room.players[winnerUid].name, pool, winAmount };
 
-  return `🐭 鼠局结束！\n🎉 赢家：${room.players[winnerUid].name} +${formatBalance(winAmount)}` +
-    `\n${results.join("\n")}`;
+  // 公开摘要 + 私密结果
+  const publicMsg = `🐭 鼠局结束！\n🎉 赢家：${room.players[winnerUid].name} +${formatBalance(winAmount)}` +
+    `\n💰 奖池：${formatBalance(pool)}`;
+
+  const privateMsgs = {};
+  for (const uid of playerUids) {
+    const pl = room.players[uid];
+    const card = cfg.cards[pl.card];
+    let cardDesc = card ? `${card.icon || ''}${card.name || pl.card}` : pl.card;
+    let isWinner = uid === winnerUid;
+    privateMsgs[uid] = `🐭 鼠局结果\n` +
+      `🎴 你的卡牌：【${cardDesc}】\n` +
+      `${isWinner ? `🎉 你是赢家！+${formatBalance(winAmount)}` : `😢 你输了 -${formatBalance(pl.bet)}`}\n` +
+      `💰 当前余额：${formatBalance(ensurePlayer(data, uid, pl.name).balance)}`;
+  }
+
+  return { public: publicMsg, private: privateMsgs };
 }
 
 // ═══════════════════════════════════════════════════════
@@ -450,8 +465,26 @@ function cmdOxStart(data, rooms, uid, name) {
   }
 
   room.state = "finished";
-  return `🐮 牛局结束！目标数字：【${target}】\n` +
-    `🎉 最接近者：${room.players[closestUid].name}（猜 ${room.players[closestUid].guess}）+${formatBalance(winAmount)}`;
+
+  // 公开摘要
+  const oxZone = target <= 33 ? '小' : target <= 66 ? '中' : '大';
+  const publicMsg = `🐮 牛局结束！目标数字：【${target}】属于【${oxZone}】区\n` +
+    `🎉 最接近者：${room.players[closestUid].name}（猜 ${room.players[closestUid].guess}）`;
+
+  // 私密结果
+  const privateMsgs = {};
+  for (const u of playerUids) {
+    const pl = room.players[u];
+    const diff = Math.abs(pl.guess - target);
+    const isWinner = u === closestUid;
+    privateMsgs[u] = `🐮 牛局结果\n` +
+      `🔢 目标数字：【${target}】\n` +
+      `🎯 你的猜测：【${pl.guess}】（差值 ${diff}）\n` +
+      `${isWinner ? `🎉 你赢了！+${formatBalance(winAmount)}` : `😢 差一点点 -${formatBalance(pl.bet)}`}\n` +
+      `💰 当前余额：${formatBalance(ensurePlayer(data, u, pl.name).balance)}`;
+  }
+
+  return { public: publicMsg, private: privateMsgs };
 }
 
 // ═══════════════════════════════════════════════════════
@@ -515,8 +548,24 @@ function cmdTigerStart(data, rooms, uid, name) {
   lp.balance = Math.max(0, lp.balance - room.players[loser].bet);
 
   room.state = "finished";
-  return `🐯 虎局结束！\n🎉 赢家：${room.players[winner].name}\n` +
-    `🃏 ${room.players[u1].name} 卡牌：${p1Card} | ${room.players[u2].name} 卡牌：${p2Card}`;
+
+  // 公开摘要
+  const publicMsg = `🐯 虎局结束！\n🎉 赢家：${room.players[winner].name}`;
+
+  // 私密结果
+  const privateMsgs = {};
+  for (const u of uids) {
+    const pl = room.players[u];
+    const card = config.games.tiger_duel.cards[pl.card];
+    const isWinner = u === winner;
+    privateMsgs[u] = `🐯 虎局结果\n` +
+      `🃏 你的卡牌：【${card?.name || pl.card}】\n` +
+      `💥 伤害：${u === u1 ? dmg1 : dmg2}\n` +
+      `${isWinner ? `🎉 你赢了！+${formatBalance(pool)}` : `😢 你输了 -${formatBalance(pl.bet || 0)}`}\n` +
+      `💰 当前余额：${formatBalance(ensurePlayer(data, u, pl.name).balance)}`;
+  }
+
+  return { public: publicMsg, private: privateMsgs };
 }
 
 // ═══════════════════════════════════════════════════════
@@ -560,7 +609,13 @@ function cmdRabbitEliminate(data, rooms, uid, name) {
   const ep = ensurePlayer(data, elimUid, room.players[elimUid].name);
   ep.balance = Math.max(0, ep.balance - config.games.rabbit_seesaw.eliminatePenalty);
 
-  return `🐰 淘汰！${room.players[elimUid].name} 被踢出跷跷板，-${config.games.rabbit_seesaw.eliminatePenalty}道`;
+  // 公开谁被淘汰 - 但惩罚只私信给被淘汰者
+  const publicMsg = `🐰 兔局淘汰！${room.players[elimUid].name} 被踢出跷跷板`;
+  const privateMsgs = {
+    [elimUid]: `🐰 你被淘汰了！\n💔 -${formatBalance(config.games.rabbit_seesaw.eliminatePenalty)}道\n💰 当前余额：${formatBalance(ep.balance)}`
+  };
+
+  return { public: publicMsg, private: privateMsgs };
 }
 
 // ═══════════════════════════════════════════════════════
@@ -627,7 +682,26 @@ function cmdDragonStart(data, rooms, uid, name) {
   }
 
   room.state = "finished";
-  return `🐲 龙局结束！\n🎉 赢家：${room.players[winnerUid].name} +${formatBalance(pool)}`;
+
+  // 公开摘要
+  const publicMsg = `🐲 龙局结束！\n🎉 赢家：${room.players[winnerUid].name} +${formatBalance(pool)}`;
+
+  // 私密结果 - 每人的龙卡
+  const privateMsgs = {};
+  const cardNames = { seal: '💀封印', tianwei: '⚡天威', poxie: '✨破邪', normal: '普通' };
+  for (const u of playerUids) {
+    const pl = room.players[u];
+    const cardName = cardNames[pl.card] || pl.card;
+    const isWinner = u === winnerUid;
+    const isSealed = pl.sealActive ? '\n⚠️ 你被封印了！本局高阶生肖加成失效' : '';
+    privateMsgs[u] = `🐲 龙局结果\n` +
+      `🃏 你的龙卡：【${cardName}】${isSealed}\n` +
+      `💥 你的点数：${scores[u]}\n` +
+      `${isWinner ? `🎉 你赢了！+${formatBalance(pool)}` : `😢 你输了 -${formatBalance(pl.bet)}`}\n` +
+      `💰 当前余额：${formatBalance(ensurePlayer(data, u, pl.name).balance)}`;
+  }
+
+  return { public: publicMsg, private: privateMsgs };
 }
 
 // ═══════════════════════════════════════════════════════
@@ -671,7 +745,13 @@ function cmdSnakeDraw(data, uid, name) {
     }
   }
 
-  return `🐍 蛇局抽奖结果：\n${outcome}\n💰 当前余额：${formatBalance(p.balance)}`;
+  // 私密结果（只发抽签者私聊） - 群内只发一句不详细
+  const publicMsg = `🐍 ${name} 参与了蛇局秘宝轮盘（结果仅限本人查看）`;
+  const privateMsgs = {
+    [uid]: `🐍 蛇局抽奖结果【机密】\n${outcome}\n💰 当前余额：${formatBalance(p.balance)}`
+  };
+
+  return { public: publicMsg, private: privateMsgs };
 }
 
 // ═══════════════════════════════════════════════════════
@@ -716,7 +796,14 @@ function cmdHorseStart(data, rooms, uid, name) {
   const winners = Object.entries(room.players).filter(([_, pl]) => pl.zone === resultZone);
   if (winners.length === 0) {
     room.state = "finished";
-    return `🐴 马局结束！赛马结果：【${resultNum}】属于【${resultZone}】区\n😢 无人命中，奖池累积至下局`;
+    const publicMsg = `🐴 马局结束！赛马结果：【${resultNum}】属于【${resultZone}】区\n😢 无人命中，奖池累积至下局`;
+    const privateMsgs = {};
+    for (const [u, pl] of Object.entries(room.players)) {
+      const lp = ensurePlayer(data, u, pl.name);
+      lp.balance = Math.max(0, lp.balance - pl.bet);
+      privateMsgs[u] = `🐴 马局结果\n😢 未命中 -${formatBalance(pl.bet)}\n💰 当前余额：${formatBalance(lp.balance)}`;
+    }
+    return { public: publicMsg, private: privateMsgs };
   }
 
   const totalPool = Object.values(room.players).reduce((s, pl) => s + pl.bet, 0);
@@ -736,8 +823,24 @@ function cmdHorseStart(data, rooms, uid, name) {
   }
 
   room.state = "finished";
-  return `🐴 马局结束！赛马结果：【${resultNum}】属于【${resultZone}】区\n` +
-    `🎉 命中者：${winners.map(([_, pl]) => pl.name).join("、")}`;
+
+  // 公开摘要 - 只公开结果数字和命中区，不公布个人赢多少钱
+  const publicMsg = `🐴 马局结束！赛马结果：【${resultNum}】属于【${resultZone}】区\n` +
+    (winners.length > 0 ? `🎉 命中者：${winners.map(([_, pl]) => pl.name).join("、")}` : `😢 无人命中`);
+
+  // 私密结果 - 每个人收到自己赢了多少钱
+  const privateMsgs = {};
+  for (const [u, pl] of Object.entries(room.players)) {
+    const isWinner = pl.zone === resultZone;
+    if (isWinner) {
+      const win = Math.floor(pl.bet * ratio);
+      privateMsgs[u] = `🐴 马局结果【你赢了】\n🎉 +${formatBalance(win)}\n💰 当前余额：${formatBalance(ensurePlayer(data, u, pl.name).balance)}`;
+    } else {
+      privateMsgs[u] = `🐴 马局结果\n😢 未命中 -${formatBalance(pl.bet)}\n💰 当前余额：${formatBalance(ensurePlayer(data, u, pl.name).balance)}`;
+    }
+  }
+
+  return { public: publicMsg, private: privateMsgs };
 }
 
 // ═══════════════════════════════════════════════════════
