@@ -9,11 +9,11 @@ RUN npm install --production
 # 复制代码
 COPY . .
 
-# 创建数据目录
+# 创建数据目录（游戏存储用）
 RUN mkdir -p /app/data
 
-# 暴露端口（健康检查用）
+# 暴露端口
 EXPOSE 3000
 
-# 启动机器人
-CMD ["node", "bot.js"]
+# 启动机器人 (QQ开放平台版)
+CMD ["node", "bot-qqopen.js"]
