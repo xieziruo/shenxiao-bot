@@ -1,16 +1,22 @@
 {
-  "name": "qclaw-game-bot",
-  "version": "2.0.0",
-  "description": "云端QClaw游戏机器人 - QQ开放平台版",
-  "main": "bot-qqopen.js",
+  "name": "shenxiao-game-bot",
+  "version": "1.0.0",
+  "description": "QQ频道生肖游戏机器人 - 云端QClaw游戏引擎",
+  "main": "server.js",
   "scripts": {
-    "start": "node bot-qqopen.js",
-    "game": "node game.js"
+    "start": "node server.js",
+    "mcp": "node mcp-server.js",
+    "bridge": "node qclaw-bridge.js",
+    "dev": "node server.js"
   },
   "dependencies": {
     "express": "^4.18.2",
-    "body-parser": "^1.20.2",
-    "ws": "^8.16.0",
-    "axios": "^1.6.0"
-  }
+    "@modelcontextprotocol/sdk": "^1.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": ["qq", "bot", "game", "mcp"],
+  "author": "QClaw",
+  "license": "MIT"
 }
